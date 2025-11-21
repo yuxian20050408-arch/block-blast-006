@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Block Blast 升級版</title>
+    <style>
+        :root {
+            --cell-size: 11vw;
+            --gap: 4px;
+            --board-bg: #2c3e50;
+            --empty-cell: #34495e;
+            --bg-color: #1a252f;
+        }
+
+        @media (min-width: 500px) {
+            :root {
+                --cell-size: 50px;
+            }
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+        }
+
+        /* 頂部資訊欄 (升級) */
+        #header {
+            margin-top: 20px;
+            margin-bottom: 15px;
+            width: 90%;
+            max-width: 420px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .score-box {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .label {
+            font-size: 0.9rem;
+            color: #95a5a6;
+            font-weight: bold;
+            letter-spacing: 1px;
+        }
+
+        .score-val {
+            font-size: 1.8rem;
+            font-weight: bold;
+        }
+
+        #best-score { color: #e67e22; }
+        #score { color: #f1c40f; }
+
+        /* 遊戲主盤面 */
+        #board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            gap: var(--gap);
+            background-color: var(--board-bg);
+            padding: var(--gap);
+            border-radius: 12px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+            margin-bottom: 20px;
+            position: relative;
+        }
+
+        .cell {
+            width: var(--cell-size);
+            height: var(--cell-size);
+            background-color: var(--empty-cell);
+            border-radius: 4px;
+            transition: background-color 0.1s;
+        }
+
+        .cell.filled {
+            box-shadow: inset 0 0 5px rgba(0,0,0,0.2);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        /* 消除動畫 */
+        .cell.clearing {
+            animation: flash 0.4s ease-out forwards;
+        }
+        @keyframes flash {
+            0% { transform: scale(1); filter: brightness(2); background-color: #fff; }
+            100% { transform: scale(0); opacity: 0; }
+        }
+
+        /* 底部待選區域 */
+        #tray {
+            display: flex;
+            justify-content: space-around;
+            width: 100%;
+            max-width: 400px;
+            height: 140px;
+            align-items: center;
+        }
+
+        .shape-container {
+            width: 30%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            transition: transform 0.1s;
+        }
+        
+        /* 按下時的小回饋 */
+        .shape-container:active {
+            transform: scale(0.9);
+        }
+
+        .mini-block {
+            display: grid;
+            gap: 2px;
+        }
+        .mini-cell {
+            width: 18px;
+            height: 18px;
+            border-radius: 2px;
+            box-shadow: 1px 1px 2px rgba(0,0,0,0.2);
+        }
+
+        /* 拖曳中的方塊 (Ghost) */
+        #drag-ghost {
+            position: fixed;
+            pointer-events: none;
+            z-index: 1000;
+            display: grid;
+            gap: var(--gap);
+            display: none;
+            transform: translate(-50%, -150%); /* 手指上方顯示 */
+        }
+        
+        #drag-ghost .ghost-cell {
+            width: var(--cell-size);
+            height: var(--cell-size);
+            border-radius: 4px;
+            opacity: 0.9;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5);
+            border: 1px solid rgba(255,255,255,0.3);
+        }
+
+        /* 預覽高亮 */
+        .highlight {
+            background-color: rgba(255, 255, 255, 0.25) !important;
+            border: 2px dashed rgba(255,255,255,0.5);
+            box-sizing: border-box;
+        }
+
+        #game-over {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(26, 37, 47, 0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+            display: none;
+            backdrop-filter: blur(5px);
+        }
+        
+        button {
+            padding: 15px 40px;
+            font-size: 22px;
+            background: #e74c3c;
+            color: white;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            margin-top: 30px;
+            box-shadow: 0 5px 15px rgba(231, 76, 60, 0.4);
+            font-weight: bold;
+        }
+        button:active { transform: scale(0.95); }
+
+    </style>
+</head>
+<body>
+
+    <div id="header">
+        <div class="score-box">
+            <div class="label">BEST</div>
+            <div id="best-score" class="score-val">0</div>
+        </div>
+        <div class="score-box">
+            <div class="label">SCORE</div>
+            <div id="score" class="score-val">0</div>
+        </div>
+    </div>
+
+    <div id="board"></div>
+
+    <div id="tray">
+        <div class="shape-container" id="slot-0"></div>
+        <div class="shape-container" id="slot-1"></div>
+        <div class="shape-container" id="slot-2"></div>
+    </div>
+
+    <div id="drag-ghost"></div>
+
+    <div id="game-over">
+        <h1 style="font-size: 3rem; margin-bottom: 10px; color: #e74c3c;">OOPS!</h1>
+        <div style="font-size: 1.5rem;">Score: <span id="final-score">0</span></div>
+        <div style="font-size: 1rem; color: #95a5a6; margin-top:5px;">Best: <span id="final-best">0</span></div>
+        <button onclick="restartGame()">Try Again</button>
+    </div>
+
+<script>
+    const BOARD_SIZE = 8;
+    const boardEl = document.getElementById('board');
+    const scoreEl = document.getElementById('score');
+    const bestScoreEl = document.getElementById('best-score');
+    const dragGhost = document.getElementById('drag-ghost');
+    const traySlots = [
+        document.getElementById('slot-0'),
+        document.getElementById('slot-1'),
+        document.getElementById('slot-2')
+    ];
+    
+    let grid = []; 
+    let score = 0;
+    let highScore = parseInt(localStorage.getItem('blockBlastHighScore')) || 0; // 讀取紀錄
+    let availableShapes = [null, null, null]; 
+
+    // 初始化顯示最高分
+    bestScoreEl.innerText = highScore;
+
+    // --- 擴充後的方塊定義 (多元化) ---
+    // 0: 空, 1: 實
+    const SHAPE_DEFS = [
+        // 基礎點與線
+        { m: [[1]], color: '#3498db' }, // 單點 (藍)
+        { m: [[1,1]], color: '#e74c3c' }, // 2橫 (紅)
+        { m: [[1],[1]], color: '#e74c3c' }, // 2直
+        { m: [[1,1,1]], color: '#2ecc71' }, // 3橫 (綠)
+        { m: [[1],[1],[1]], color: '#2ecc71' }, // 3直
+        { m: [[1,1,1,1]], color: '#e91e63' }, // 4橫 (粉)
+        { m: [[1],[1],[1],[1]], color: '#e91e63' }, // 4直
+        { m: [[1,1,1,1,1]], color: '#d35400' }, // 5橫 (深橘) - 稀有
+        { m: [[1],[1],[1],[1],[1]], color: '#d35400' }, // 5直
+
+        // 方塊與矩形
+        { m: [[1,1],[1,1]], color: '#f1c40f' }, // 2x2 正方 (黃)
+        { m: [[1,1,1],[1,1,1],[1,1,1]], color: '#8e44ad' }, // 3x3 大正方 (紫) - 難度高
+
+        // L型系列
+        { m: [[1,0],[1,1]], color: '#9b59b6' }, // 小L
+        { m: [[0,1],[1,1]], color: '#9b59b6' }, 
+        { m: [[1,1],[1,0]], color: '#9b59b6' }, 
+        { m: [[1,1],[0,1]], color: '#9b59b6' }, 
+        { m: [[1,0,0],[1,1,1]], color: '#1abc9c' }, // 大L (青)
+        { m: [[0,0,1],[1,1,1]], color: '#1abc9c' }, 
+        { m: [[1,1,1],[1,0,0]], color: '#1abc9c' },
+        { m: [[1,1,1],[0,0,1]], color: '#1abc9c' },
+
+        // T型與十字
+        { m: [[1,1,1],[0,1,0]], color: '#e67e22' }, // T型 (橘)
+        { m: [[0,1,0],[1,1,1]], color: '#e67e22' },
+        { m: [[0,1,0],[1,1,1],[0,1,0]], color: '#c0392b' }, // 十字型 (深紅)
+
+        // 斜角與階梯
+        { m: [[1,0],[0,1]], color: '#7f8c8d' }, // 2格斜 (灰)
+        { m: [[0,1],[1,0]], color: '#7f8c8d' },
+        { m: [[1,0,0],[0,1,0],[0,0,1]], color: '#95a5a6' }, // 3格斜 (淺灰)
+        { m: [[0,0,1],[0,1,0],[1,0,0]], color: '#95a5a6' },
+        { m: [[0,1],[1,1],[1,0]], color: '#27ae60' }, // 閃電Z (深綠)
+        { m: [[1,0],[1,1],[0,1]], color: '#27ae60' },
+
+        // 特殊形狀
+        { m: [[1,0,1],[1,1,1]], color: '#2980b9' }, // 凹型/U型 (深藍)
+        { m: [[1,1,1],[1,0,1]], color: '#2980b9' },
+        { m: [[1,1],[1,0],[1,0]], color: '#16a085' }, // 拐杖
+        { m: [[1,1],[0,1],[0,1]], color: '#16a085' },
+    ];
+
+    function init() {
+        grid = Array(BOARD_SIZE).fill().map(() => Array(BOARD_SIZE).fill(null));
+        createBoardUI();
+        generateNewShapes();
+        score = 0;
+        updateScore(0);
+        document.getElementById('game-over').style.display = 'none';
+    }
+
+    function createBoardUI() {
+        boardEl.innerHTML = '';
+        for (let r = 0; r < BOARD_SIZE; r++) {
+            for (let c = 0; c < BOARD_SIZE; c++) {
+                const cell = document.createElement('div');
+                cell.classList.add('cell');
+                cell.dataset.r = r;
+                cell.dataset.c = c;
+                boardEl.appendChild(cell);
+            }
+        }
+    }
+
+    function updateScore(points) {
+        score += points;
+        scoreEl.innerText = score;
+        
+        // 更新最高分邏輯
+        if (score > highScore) {
+            highScore = score;
+            bestScoreEl.innerText = highScore;
+            localStorage.setItem('blockBlastHighScore', highScore); // 儲存到瀏覽器
+        }
+    }
+
+    // --- 形狀生成 ---
+
+    function generateNewShapes() {
+        for (let i = 0; i < 3; i++) {
+            // 簡單的隨機選取，由於列表夠長，隨機性足夠
+            const rand = Math.floor(Math.random() * SHAPE_DEFS.length);
+            // 深拷貝以防修改原始定義
+            const shapeData = JSON.parse(JSON.stringify(SHAPE_DEFS[rand])); 
+            
+            // 隨機旋轉 (0, 90, 180, 270度) 增加更多變化
+            const rotations = Math.floor(Math.random() * 4);
+            for(let r=0; r<rotations; r++) {
+                shapeData.m = rotateMatrix(shapeData.m);
+            }
+
+            availableShapes[i] = shapeData;
+            renderShapeInTray(i, shapeData);
+        }
+        checkGameOver();
+    }
+
+    function rotateMatrix(matrix) {
+        const N = matrix.length;
+        const M = matrix[0].length;
+        let newMatrix = Array(M).fill().map(() => Array(N).fill(0));
+        for (let i = 0; i < N; i++) {
+            for (let j = 0; j < M; j++) {
+                newMatrix[j][N - 1 - i] = matrix[i][j];
+            }
+        }
+        return newMatrix;
+    }
+
+    function renderShapeInTray(slotIndex, shapeData) {
+        const container = traySlots[slotIndex];
+        container.innerHTML = '';
+        if (!shapeData) return;
+
+        const matrix = shapeData.m;
+        const rows = matrix.length;
+        const cols = matrix[0].length;
+        
+        const miniBlock = document.createElement('div');
+        miniBlock.classList.add('mini-block');
+        miniBlock.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+        
+        // 綁定事件
+        miniBlock.addEventListener('touchstart', (e) => handleDragStart(e, slotIndex), {passive: false});
+        miniBlock.addEventListener('mousedown', (e) => handleDragStart(e, slotIndex));
+
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const cell = document.createElement('div');
+                cell.classList.add('mini-cell');
+                if (matrix[r][c]) {
+                    cell.style.backgroundColor = shapeData.color;
+                } else {
+                    cell.style.opacity = 0;
+                }
+                miniBlock.appendChild(cell);
+            }
+        }
+        container.appendChild(miniBlock);
+    }
+
+    // --- 拖曳與放置邏輯 (與前版相同，保持穩定) ---
+
+    let isDragging = false;
+    let currentShapeIndex = -1;
+
+    function handleDragStart(e, index) {
+        e.preventDefault();
+        if (isDragging) return;
+        
+        const shapeData = availableShapes[index];
+        if (!shapeData) return;
+
+        isDragging = true;
+        currentShapeIndex = index;
+
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+        createGhost(shapeData);
+        moveGhost(clientX, clientY);
+        traySlots[index].style.opacity = '0'; 
+
+        document.addEventListener('touchmove', handleDragMove, {passive: false});
+        document.addEventListener('touchend', handleDragEnd);
+        document.addEventListener('mousemove', handleDragMove);
+        document.addEventListener('mouseup', handleDragEnd);
+    }
+
+    function createGhost(shapeData) {
+        dragGhost.innerHTML = '';
+        const matrix = shapeData.m;
+        const rows = matrix.length;
+        const cols = matrix[0].length;
+
+        dragGhost.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+        dragGhost.style.display = 'grid';
+
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const cell = document.createElement('div');
+                cell.classList.add('ghost-cell');
+                if (matrix[r][c]) {
+                    cell.style.backgroundColor = shapeData.color;
+                } else {
+                    cell.style.visibility = 'hidden';
+                }
+                dragGhost.appendChild(cell);
+            }
+        }
+    }
+
+    function handleDragMove(e) {
+        if (!isDragging) return;
+        e.preventDefault();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        moveGhost(clientX, clientY);
+        highlightBoard(clientX, clientY);
+    }
+
+    function moveGhost(x, y) {
+        dragGhost.style.left = x + 'px';
+        dragGhost.style.top = y + 'px';
+    }
+
+    function handleDragEnd(e) {
+        if (!isDragging) return;
+        isDragging = false;
+
+        document.removeEventListener('touchmove', handleDragMove);
+        document.removeEventListener('touchend', handleDragEnd);
+        document.removeEventListener('mousemove', handleDragMove);
+        document.removeEventListener('mouseup', handleDragEnd);
+
+        const shapeData = availableShapes[currentShapeIndex];
+        const placement = getBoardPositionFromGhost();
+        
+        if (placement && canPlace(shapeData.m, placement.r, placement.c)) {
+            placeShape(shapeData, placement.r, placement.c);
+            availableShapes[currentShapeIndex] = null;
+            traySlots[currentShapeIndex].innerHTML = '';
+            traySlots[currentShapeIndex].style.opacity = '1';
+            
+            checkLines();
+            
+            if (availableShapes.every(s => s === null)) {
+                generateNewShapes();
+            } else {
+                checkGameOver();
+            }
+        } else {
+            traySlots[currentShapeIndex].style.opacity = '1';
+        }
+
+        dragGhost.style.display = 'none';
+        clearHighlights();
+        currentShapeIndex = -1;
+    }
+
+    function getBoardPositionFromGhost() {
+        const ghostRect = dragGhost.getBoundingClientRect();
+        const boardRect = boardEl.getBoundingClientRect();
+        const cellSize = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cell-size'));
+        const gap = 4;
+        
+        const relativeX = ghostRect.left - boardRect.left;
+        const relativeY = ghostRect.top - boardRect.top;
+        const totalCellSize = cellSize + gap;
+        
+        const c = Math.round(relativeX / totalCellSize);
+        const r = Math.round(relativeY / totalCellSize);
+        return { r, c };
+    }
+
+    function canPlace(matrix, startR, startC) {
+        const rows = matrix.length;
+        const cols = matrix[0].length;
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                if (matrix[r][c] === 1) {
+                    const targetR = startR + r;
+                    const targetC = startC + c;
+                    if (targetR < 0 || targetR >= BOARD_SIZE || targetC < 0 || targetC >= BOARD_SIZE) return false;
+                    if (grid[targetR][targetC] !== null) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    function highlightBoard(clientX, clientY) {
+        clearHighlights();
+        const pos = getBoardPositionFromGhost();
+        const shape = availableShapes[currentShapeIndex];
+        if (pos && shape && canPlace(shape.m, pos.r, pos.c)) {
+            const matrix = shape.m;
+            for (let r = 0; r < matrix.length; r++) {
+                for (let c = 0; c < matrix[0].length; c++) {
+                    if (matrix[r][c] === 1) {
+                        const cellIndex = (pos.r + r) * BOARD_SIZE + (pos.c + c);
+                        const cell = boardEl.children[cellIndex];
+                        if (cell) cell.classList.add('highlight');
+                    }
+                }
+            }
+        }
+    }
+
+    function clearHighlights() {
+        document.querySelectorAll('.highlight').forEach(c => c.classList.remove('highlight'));
+    }
+
+    function placeShape(shape, startR, startC) {
+        const matrix = shape.m;
+        let placedCount = 0;
+        for (let r = 0; r < matrix.length; r++) {
+            for (let c = 0; c < matrix[0].length; c++) {
+                if (matrix[r][c] === 1) {
+                    const targetR = startR + r;
+                    const targetC = startC + c;
+                    grid[targetR][targetC] = shape.color;
+                    const cell = boardEl.children[targetR * BOARD_SIZE + targetC];
+                    cell.style.backgroundColor = shape.color;
+                    cell.classList.add('filled');
+                    placedCount++;
+                }
+            }
+        }
+        updateScore(placedCount); 
+    }
+
+    function checkLines() {
+        let linesCleared = 0;
+        let rowsToClear = [];
+        let colsToClear = [];
+
+        for (let r = 0; r < BOARD_SIZE; r++) {
+            if (grid[r].every(val => val !== null)) rowsToClear.push(r);
+        }
+        for (let c = 0; c < BOARD_SIZE; c++) {
+            let full = true;
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                if (grid[r][c] === null) { full = false; break; }
+            }
+            if (full) colsToClear.push(c);
+        }
+
+        const totalCleared = rowsToClear.length + colsToClear.length;
+        if (totalCleared > 0) {
+            clearCells(rowsToClear, colsToClear);
+            // 連線加分：線數 * 10 * (線數的次方) 鼓勵多重消除
+            updateScore(totalCleared * 10 + Math.pow(totalCleared, 2) * 5); 
+        }
+    }
+
+    function clearCells(rows, cols) {
+        let clearedSet = new Set();
+        rows.forEach(r => {
+            for (let c = 0; c < BOARD_SIZE; c++) {
+                clearedSet.add(`${r},${c}`);
+                grid[r][c] = null;
+            }
+        });
+        cols.forEach(c => {
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                clearedSet.add(`${r},${c}`);
+                grid[r][c] = null;
+            }
+        });
+        clearedSet.forEach(key => {
+            const [r, c] = key.split(',').map(Number);
+            const cell = boardEl.children[r * BOARD_SIZE + c];
+            cell.classList.add('clearing');
+            setTimeout(() => {
+                cell.style.backgroundColor = 'var(--empty-cell)';
+                cell.classList.remove('filled', 'clearing');
+            }, 400);
+        });
+    }
+
+    function checkGameOver() {
+        let canMove = false;
+        const activeShapes = availableShapes.filter(s => s !== null);
+        if (activeShapes.length === 0) return;
+
+        for (let shape of activeShapes) {
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (canPlace(shape.m, r, c)) {
+                        canMove = true;
+                        break;
+                    }
+                }
+                if (canMove) break;
+            }
+            if (canMove) break;
+        }
+
+        if (!canMove) {
+            setTimeout(() => {
+                document.getElementById('final-score').innerText = score;
+                document.getElementById('final-best').innerText = highScore;
+                document.getElementById('game-over').style.display = 'flex';
+            }, 500);
+        }
+    }
+
+    function restartGame() {
+        init();
+    }
+
+    init();
+
+</script>
+</body>
+</html>
